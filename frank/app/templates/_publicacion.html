@@ -1,0 +1,25 @@
+{% macro tarjeta(p, enlace=true) %}
+<article class="tarjeta publicacion">
+  <div class="cabecera">
+    <a class="autor" href="{{ url_for('perfil', usuario_id=p.autor_id) }}">{{ p.autor }}</a>
+    <span class="tenue">{{ p.fecha_publicacion|fecha }}{% if p.privacidad == 'amigos' %} · solo amigos{% endif %}</span>
+  </div>
+  <p class="contenido">{{ p.contenido }}</p>
+  <div class="acciones">
+    <form method="post" action="{{ url_for('me_gusta', pub_id=p.publicacion_id) }}">
+      <button class="boton-texto {% if p.lector_dio_me_gusta %}activo{% endif %}">
+        {% if p.lector_dio_me_gusta %}♥ Te gusta{% else %}♡ Me gusta{% endif %} · {{ p.total_me_gusta }}
+      </button>
+    </form>
+    {% if enlace %}
+    <a href="{{ url_for('ver_publicacion', pub_id=p.publicacion_id) }}">💬 {{ p.total_comentarios }} comentario(s)</a>
+    {% endif %}
+    {% if p.autor_id == session.usuario_id %}
+    <form method="post" action="{{ url_for('eliminar_publicacion', pub_id=p.publicacion_id) }}"
+          onsubmit="return confirm('¿Eliminar esta publicación? Se borrarán también sus comentarios y me gusta.');">
+      <button class="boton-texto peligro">Eliminar</button>
+    </form>
+    {% endif %}
+  </div>
+</article>
+{% endmacro %}

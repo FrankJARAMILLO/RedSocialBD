@@ -1,0 +1,95 @@
+erDiagram
+    PAISES ||--o{ CIUDADES : "tiene"
+    CIUDADES |o--o{ USUARIOS : "ubica"
+    USUARIOS ||--o{ PUBLICACIONES : "publica"
+    USUARIOS ||--o{ COMENTARIOS : "escribe"
+    PUBLICACIONES ||--o{ COMENTARIOS : "recibe"
+    USUARIOS ||--o{ ME_GUSTA : "marca"
+    PUBLICACIONES ||--o{ ME_GUSTA : "recibe"
+    USUARIOS ||--o{ AMISTADES : "solicita"
+    USUARIOS ||--o{ AMISTADES : "acepta"
+    USUARIOS ||--o{ MENSAJES : "envia"
+    USUARIOS ||--o{ MENSAJES : "recibe"
+    USUARIOS ||--o{ NOTIFICACIONES : "recibe"
+    USUARIOS |o--o{ NOTIFICACIONES : "origina"
+    USUARIOS ||--o{ SESIONES : "inicia"
+
+    PAISES {
+        smallint id PK
+        varchar nombre UK
+    }
+    CIUDADES {
+        integer id PK
+        smallint pais_id FK
+        varchar nombre
+    }
+    USUARIOS {
+        bigint id PK
+        varchar nombre
+        varchar apellido
+        varchar correo UK
+        char contrasena_hash "SHA-512"
+        char contrasena_sal
+        date fecha_nacimiento
+        char genero "F M O"
+        varchar biografia
+        integer ciudad_id FK
+        datetime fecha_registro
+        datetime ultimo_acceso
+        boolean activo
+    }
+    PUBLICACIONES {
+        bigint id PK
+        bigint usuario_id FK
+        text contenido
+        varchar privacidad "publica amigos"
+        datetime fecha_publicacion
+    }
+    COMENTARIOS {
+        bigint id PK
+        bigint publicacion_id FK
+        bigint usuario_id FK
+        varchar contenido
+        datetime fecha_publicacion
+    }
+    ME_GUSTA {
+        bigint id PK
+        bigint usuario_id FK
+        bigint publicacion_id FK
+        datetime fecha
+    }
+    AMISTADES {
+        bigint id PK
+        bigint usuario1_id FK "solicitante"
+        bigint usuario2_id FK "receptor"
+        varchar estado "pendiente aceptada rechazada"
+        datetime fecha_solicitud
+        datetime fecha_respuesta
+        bigint par_menor "generada, UK"
+        bigint par_mayor "generada, UK"
+    }
+    MENSAJES {
+        bigint id PK
+        bigint emisor_id FK
+        bigint receptor_id FK
+        varchar contenido
+        datetime fecha_envio
+        boolean leido
+    }
+    NOTIFICACIONES {
+        bigint id PK
+        bigint usuario_id FK "destinatario"
+        bigint origen_usuario_id FK
+        varchar tipo
+        varchar contenido
+        datetime fecha_creacion
+        boolean leida
+        varchar estado_correo
+        datetime fecha_envio_correo
+    }
+    SESIONES {
+        bigint id PK
+        bigint usuario_id FK
+        datetime fecha_inicio
+        varchar ip
+    }

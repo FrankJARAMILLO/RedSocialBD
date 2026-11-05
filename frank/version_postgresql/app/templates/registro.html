@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Registro{% endblock %}
+{% block contenido %}
+<section class="tarjeta formulario-centrado">
+  <h1>Crear cuenta</h1>
+  <p class="tenue">Se registra con el procedimiento almacenado <code>sp_insertar_usuario</code>.</p>
+  <form method="post">
+    <div class="fila">
+      <label>Nombre <input name="nombre" required maxlength="60" value="{{ request.form.nombre }}"></label>
+      <label>Apellido <input name="apellido" required maxlength="60" value="{{ request.form.apellido }}"></label>
+    </div>
+    <label>Correo <input type="email" name="correo" required maxlength="150" value="{{ request.form.correo }}"></label>
+    <label>Contraseña (mín. 8, letras y números) <input type="password" name="contrasena" required minlength="8"></label>
+    <div class="fila">
+      <label>Fecha de nacimiento <input type="date" name="fecha_nacimiento" required value="{{ request.form.fecha_nacimiento }}"></label>
+      <label>Género
+        <select name="genero">
+          <option value="">Prefiero no decir</option>
+          <option value="F">Femenino</option>
+          <option value="M">Masculino</option>
+          <option value="O">Otro</option>
+        </select>
+      </label>
+    </div>
+    <label>Ciudad
+      <select name="ciudad_id">
+        <option value="">—</option>
+        {% for c in ciudades %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Biografía <textarea name="biografia" maxlength="300" rows="2">{{ request.form.biografia }}</textarea></label>
+    <button>Crear cuenta</button>
+  </form>
+  <p><a href="{{ url_for('login') }}">Volver a iniciar sesión</a></p>
+</section>
+{% endblock %}

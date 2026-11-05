@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_publicacion.html" import tarjeta %}
+{% block titulo %}Publicación {{ p.publicacion_id }}{% endblock %}
+{% block contenido %}
+<p><a href="{{ url_for('muro') }}">← Volver al muro</a></p>
+{{ tarjeta(p, enlace=false) }}
+
+{% if likes %}
+<p class="tenue">Les gusta a: {% for u in likes %}<a href="{{ url_for('perfil', usuario_id=u.id) }}">{{ u.nombre }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+
+<h2>Comentarios ({{ comentarios|length }})</h2>
+{% for c in comentarios %}
+<div class="tarjeta comentario">
+  <a class="autor" href="{{ url_for('perfil', usuario_id=c.usuario_id) }}">{{ c.autor }}</a>
+  <span class="tenue">{{ c.fecha_publicacion|fecha }}</span>
+  <p>{{ c.contenido }}</p>
+</div>
+{% else %}
+<p class="tenue">Sin comentarios todavía.</p>
+{% endfor %}
+
+<form class="tarjeta" method="post" action="{{ url_for('comentar', pub_id=p.publicacion_id) }}">
+  <textarea name="contenido" rows="2" maxlength="1000" required placeholder="Escribe un comentario"></textarea>
+  <div class="fila-acciones"><button>Comentar</button></div>
+</form>
+{% endblock %}

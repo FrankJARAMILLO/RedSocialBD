@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block titulo %}Modelo de la base de datos{% endblock %}
+{% block contenido %}
+<h1>Modelo de la base de datos</h1>
+
+<section class="tarjeta">
+  <h2>Diagrama entidad-relación</h2>
+  <pre class="mermaid">{{ der }}</pre>
+</section>
+
+<p class="tenue">Lo siguiente se lee en vivo del catálogo de PostgreSQL (<code>information_schema</code> y <code>pg_indexes</code>).</p>
+
+<h2>Tablas ({{ tablas|length }})</h2>
+<div class="rejilla">
+  {% for tabla, columnas in tablas.items() %}
+  <div class="tarjeta">
+    <h3>{{ tabla }}</h3>
+    <table>
+      {% for c in columnas %}
+      <tr><td>{{ c.columna }}</td><td class="tenue">{{ c.tipo }}{% if c.longitud %}({{ c.longitud }}){% endif %}</td><td class="tenue">{{ '' if c.nulo else 'NOT NULL' }}</td></tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="columnas iguales">
+  <section>
+    <h2>Vistas ({{ vistas|length }})</h2>
+    <ul class="lista">{% for v in vistas %}<li><code>{{ v.vista }}</code></li>{% endfor %}</ul>
+  </section>
+  <section>
+    <h2>Procedimientos y funciones</h2>
+    <ul class="lista">{% for r in rutinas %}<li><code>{{ r.nombre }}</code> <span class="tenue">{{ r.tipo }}</span></li>{% endfor %}</ul>
+  </section>
+</div>
+
+<h2>Índices ({{ indices|length }})</h2>
+<div class="tabla-desplazable">
+  <table>
+    <tr><th>Tabla</th><th>Índice</th><th>Definición</th></tr>
+    {% for i in indices %}<tr><td>{{ i.tabla }}</td><td>{{ i.indice }}</td><td><code>{{ i.definicion }}</code></td></tr>{% endfor %}
+  </table>
+</div>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+</script>
+{% endblock %}

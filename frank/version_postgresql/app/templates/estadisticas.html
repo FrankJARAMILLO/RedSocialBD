@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block titulo %}Estadísticas{% endblock %}
+{% block contenido %}
+<h1>Estadísticas de la red social</h1>
+<p class="tenue">Vista <code>vw_estadisticas_red</code>.</p>
+<div class="cifras grande">
+  <div><b>{{ r.total_usuarios }}</b>usuarios ({{ r.usuarios_habilitados }} habilitados)</div>
+  <div><b>{{ r.usuarios_activos_hoy }}</b>activos hoy</div>
+  <div><b>{{ r.usuarios_activos_7_dias }}</b>activos 7 días</div>
+  <div><b>{{ r.usuarios_activos_30_dias }}</b>activos 30 días</div>
+  <div><b>{{ r.total_publicaciones }}</b>publicaciones ({{ r.publicaciones_hoy }} hoy)</div>
+  <div><b>{{ r.promedio_publicaciones_diarias }}</b>publicaciones por día (30 d)</div>
+  <div><b>{{ r.total_comentarios }}</b>comentarios</div>
+  <div><b>{{ r.total_me_gusta }}</b>me gusta</div>
+  <div><b>{{ r.total_amistades }}</b>amistades ({{ r.promedio_amigos_por_usuario }} por usuario)</div>
+  <div><b>{{ r.total_mensajes }}</b>mensajes</div>
+</div>
+{% if r.publicacion_mas_popular_id %}
+<p>Publicación más popular: <a href="{{ url_for('ver_publicacion', pub_id=r.publicacion_mas_popular_id) }}">#{{ r.publicacion_mas_popular_id }}</a></p>
+{% endif %}
+
+<div class="columnas iguales">
+  <section>
+    <h2>Actividad diaria (últimos 30 días)</h2>
+    <p class="tenue">Consulta <code>vc_08_estadisticas_diarias</code>.</p>
+    <table>
+      <tr><th>Fecha</th><th>Publicaciones</th><th>Comentarios</th><th>Me gusta</th><th>Usuarios activos</th></tr>
+      {% for d in diarias %}
+      <tr>
+        <td>{{ d.fecha|fecha }}</td>
+        <td><span class="barra-dato" style="width: {{ (d.publicaciones / maximo * 60)|round(0, 'ceil') }}px"></span> {{ d.publicaciones }}</td>
+        <td>{{ d.comentarios }}</td><td>{{ d.me_gusta }}</td><td>{{ d.usuarios_activos }}</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  <section>
+    <h2>Usuarios más activos (30 días)</h2>
+    <p class="tenue">Consulta <code>vc_09_usuarios_activos</code>.</p>
+    <table>
+      <tr><th>Usuario</th><th>Acciones</th><th>Publ.</th><th>Com.</th><th>Me gusta</th><th>Msj.</th><th>Última actividad</th></tr>
+      {% for a in activos %}
+      <tr><td><a href="{{ url_for('perfil', usuario_id=a.usuario_id) }}">{{ a.nombre_completo }}</a></td>
+          <td>{{ a.acciones }}</td><td>{{ a.publicaciones }}</td><td>{{ a.comentarios }}</td>
+          <td>{{ a.me_gusta }}</td><td>{{ a.mensajes }}</td><td>{{ a.ultima_actividad|fecha }}</td></tr>
+      {% endfor %}
+    </table>
+
+    <h2>Publicaciones más populares</h2>
+    <p class="tenue">Consulta <code>vc_10_publicaciones_populares</code> (puntaje = me gusta + 2 × comentarios).</p>
+    <table>
+      <tr><th>#</th><th>Autor</th><th>Publicación</th><th>Me gusta</th><th>Com.</th><th>Puntaje</th></tr>
+      {% for p in populares %}
+      <tr><td><a href="{{ url_for('ver_publicacion', pub_id=p.publicacion_id) }}">{{ p.publicacion_id }}</a></td>
+          <td>{{ p.autor }}</td><td>{{ p.resumen }}</td><td>{{ p.me_gusta }}</td><td>{{ p.comentarios }}</td><td>{{ p.puntaje }}</td></tr>
+      {% endfor %}
+    </table>
+  </section>
+</div>
+{% endblock %}

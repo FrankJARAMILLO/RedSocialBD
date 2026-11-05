@@ -1,0 +1,497 @@
+"""Red social universitaria - aplicación web que usa la base de datos red_social (MySQL).
+
+Ejecutar:  python app/app.py   y abrir http://127.0.0.1:5000
+"""
+import os
+import secrets
+import smtplib
+from email.message import EmailMessage
+from functools import wraps
+
+from flask import (Flask, abort, flash, g, redirect, render_template, request,
+                   session, url_for)
+
+from consultas import CONSULTAS
+from db import (RAIZ, ErrorBD, cerrar_conexion, consulta, ejecutar, es_error_conexion,
+                llamar, mensaje_error, uno)
+
+app = Flask(__name__)
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(16)
+app.teardown_appcontext(cerrar_conexion)
+
+CARPETA_CORREOS = RAIZ / "correos_salida"
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+def login_requerido(vista):
+    @wraps(vista)
+    def envoltura(*args, **kwargs):
+        if "usuario_id" not in session:
+            return redirect(url_for("login"))
+        return vista(*args, **kwargs)
+    return envoltura
+
+
+def yo():
+    return session["usuario_id"]
+
+
+def son_amigos(a, b):
+    return uno("SELECT 1 FROM vw_amigos WHERE usuario_id = %s AND amigo_id = %s", (a, b)) is not None
+
+
+def notificar(destino, tipo, contenido):
+    """Crea una notificación interna (no se notifica uno a sí mismo)."""
+    if destino != yo():
+        ejecutar("INSERT INTO notificaciones (usuario_id, origen_usuario_id, tipo, contenido) "
+                 "VALUES (%s, %s, %s, %s)", (destino, yo(), tipo, contenido))
+
+
+@app.context_processor
+def datos_globales():
+    datos = {"sql_log": g.get("sql_log", [])}
+    if "usuario_id" in session:
+        try:
+            fila = uno("SELECT COUNT(*) AS n FROM notificaciones WHERE usuario_id = %s AND NOT leida",
+                       (session["usuario_id"],))
+            datos["notificaciones_sin_leer"] = fila["n"]
+        except ErrorBD:
+            datos["notificaciones_sin_leer"] = 0
+        datos["sql_log"] = g.get("sql_log", [])
+    return datos
+
+
+@app.template_filter("fecha")
+def formato_fecha(valor):
+    if valor is None:
+        return "-"
+    if hasattr(valor, "hour"):
+        return valor.strftime("%d/%m/%Y %H:%M")
+    return valor.strftime("%d/%m/%Y")
+
+
+@app.errorhandler(ErrorBD)
+def error_base_datos(error):
+    if es_error_conexion(error):
+        return render_template("error_conexion.html", detalle=str(error)), 500
+    return f"Error de base de datos: {mensaje_error(error)}", 500
+
+
+# ---------------------------------------------------------------------------
+# Autenticación
+# ---------------------------------------------------------------------------
+@app.route("/")
+def inicio():
+    return redirect(url_for("muro" if "usuario_id" in session else "login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        fila = uno("SELECT fn_autenticar(%s, %s) AS id",
+                   (request.form["correo"], request.form["contrasena"]))
+        if fila and fila["id"]:
+            usuario = uno("SELECT nombre, apellido FROM usuarios WHERE id = %s", (fila["id"],))
+            ejecutar("INSERT INTO sesiones (usuario_id, ip) VALUES (%s, %s)",
+                     (fila["id"], request.remote_addr))
+            session["usuario_id"] = fila["id"]
+            session["nombre"] = f'{usuario["nombre"]} {usuario["apellido"]}'
+            return redirect(url_for("muro"))
+        flash("Correo o contraseña incorrectos.", "error")
+    return render_template("login.html")
+
+
+@app.route("/registro", methods=["GET", "POST"])
+def registro():
+    ciudades = consulta("SELECT c.id, CONCAT(c.nombre, ', ', p.nombre) AS nombre "
+                        "FROM ciudades c JOIN paises p ON p.id = c.pais_id ORDER BY p.nombre, c.nombre")
+    if request.method == "POST":
+        f = request.form
+        try:
+            nuevo_id = llamar("sp_insertar_usuario", (
+                f["nombre"], f["apellido"], f["correo"], f["contrasena"], f["fecha_nacimiento"] or None,
+                f.get("genero") or None, f.get("ciudad_id") or None, f.get("biografia")))
+            flash(f"Cuenta creada (id {nuevo_id}). Ya puedes iniciar sesión.", "ok")
+            return redirect(url_for("login"))
+        except ErrorBD as e:
+            flash(mensaje_error(e), "error")
+    return render_template("registro.html", ciudades=ciudades)
+
+
+@app.route("/salir")
+def salir():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---------------------------------------------------------------------------
+# Muro y publicaciones
+# ---------------------------------------------------------------------------
+@app.route("/muro")
+@login_requerido
+def muro():
+    publicaciones = consulta(
+        "SELECT * FROM vw_muro_noticias WHERE lector_id = %s ORDER BY fecha_publicacion DESC LIMIT 50",
+        (yo(),))
+    return render_template("muro.html", publicaciones=publicaciones)
+
+
+@app.route("/publicar", methods=["POST"])
+@login_requerido
+def publicar():
+    try:
+        ejecutar("INSERT INTO publicaciones (usuario_id, contenido, privacidad) VALUES (%s, %s, %s)",
+                 (yo(), request.form["contenido"], request.form.get("privacidad", "publica")))
+        flash("Publicación creada.", "ok")
+    except ErrorBD as e:
+        flash(mensaje_error(e), "error")
+    return redirect(url_for("muro"))
+
+
+# Publicaciones con sus contadores, vistas por el usuario actual (lector)
+SQL_PUBLICACIONES = """
+    SELECT p.id AS publicacion_id, p.usuario_id AS autor_id, CONCAT(u.nombre, ' ', u.apellido) AS autor,
+           p.contenido, p.privacidad, p.fecha_publicacion,
+           (SELECT COUNT(*) FROM me_gusta m WHERE m.publicacion_id = p.id) AS total_me_gusta,
+           (SELECT COUNT(*) FROM comentarios c WHERE c.publicacion_id = p.id) AS total_comentarios,
+           EXISTS (SELECT 1 FROM me_gusta m WHERE m.publicacion_id = p.id AND m.usuario_id = %s)
+               AS lector_dio_me_gusta
+      FROM publicaciones p JOIN usuarios u ON u.id = p.usuario_id"""
+
+
+def publicacion_visible(pub_id):
+    pub = uno(SQL_PUBLICACIONES + " WHERE p.id = %s", (yo(), pub_id))
+    if pub is None:
+        abort(404)
+    if pub["privacidad"] == "amigos" and pub["autor_id"] != yo() and not son_amigos(yo(), pub["autor_id"]):
+        abort(403)
+    return pub
+
+
+@app.route("/publicacion/<int:pub_id>")
+@login_requerido
+def ver_publicacion(pub_id):
+    pub = publicacion_visible(pub_id)
+    comentarios = consulta("SELECT * FROM vc_06_comentarios_publicacion WHERE publicacion_id = %s", (pub_id,))
+    likes = consulta("SELECT u.id, CONCAT(u.nombre, ' ', u.apellido) AS nombre FROM me_gusta m "
+                     "JOIN usuarios u ON u.id = m.usuario_id WHERE m.publicacion_id = %s ORDER BY m.fecha",
+                     (pub_id,))
+    return render_template("publicacion.html", p=pub, comentarios=comentarios, likes=likes)
+
+
+@app.route("/publicacion/<int:pub_id>/me-gusta", methods=["POST"])
+@login_requerido
+def me_gusta(pub_id):
+    pub = publicacion_visible(pub_id)
+    if pub["lector_dio_me_gusta"]:
+        ejecutar("DELETE FROM me_gusta WHERE publicacion_id = %s AND usuario_id = %s", (pub_id, yo()))
+    else:
+        ejecutar("INSERT IGNORE INTO me_gusta (publicacion_id, usuario_id) VALUES (%s, %s)", (pub_id, yo()))
+        notificar(pub["autor_id"], "me_gusta", f"A {session['nombre']} le gusta tu publicación.")
+    return redirect(request.referrer or url_for("muro"))
+
+
+@app.route("/publicacion/<int:pub_id>/comentar", methods=["POST"])
+@login_requerido
+def comentar(pub_id):
+    pub = publicacion_visible(pub_id)
+    try:
+        ejecutar("INSERT INTO comentarios (publicacion_id, usuario_id, contenido) VALUES (%s, %s, %s)",
+                 (pub_id, yo(), request.form["contenido"]))
+        notificar(pub["autor_id"], "comentario", f"{session['nombre']} comentó tu publicación.")
+    except ErrorBD as e:
+        flash(mensaje_error(e), "error")
+    return redirect(url_for("ver_publicacion", pub_id=pub_id))
+
+
+@app.route("/publicacion/<int:pub_id>/eliminar", methods=["POST"])
+@login_requerido
+def eliminar_publicacion(pub_id):
+    try:
+        flash(llamar("sp_eliminar_publicacion", (pub_id, yo())), "ok")
+    except ErrorBD as e:
+        flash(mensaje_error(e), "error")
+    return redirect(url_for("muro"))
+
+
+# ---------------------------------------------------------------------------
+# Perfiles y amistades
+# ---------------------------------------------------------------------------
+@app.route("/perfil/<int:usuario_id>")
+@login_requerido
+def perfil(usuario_id):
+    perfil = uno("SELECT * FROM vw_perfil_usuario WHERE usuario_id = %s", (usuario_id,))
+    if perfil is None:
+        abort(404)
+    relacion = uno("""
+        SELECT estado, usuario1_id = %(yo)s AS la_envie
+          FROM amistades
+         WHERE par_menor = LEAST(%(yo)s, %(otro)s) AND par_mayor = GREATEST(%(yo)s, %(otro)s)""",
+                   {"yo": yo(), "otro": usuario_id})
+    puede_ver_todo = usuario_id == yo() or (relacion and relacion["estado"] == "aceptada")
+    publicaciones = consulta(SQL_PUBLICACIONES + """
+         WHERE p.usuario_id = %s AND (p.privacidad = 'publica' OR %s)
+         ORDER BY p.fecha_publicacion DESC""", (yo(), usuario_id, bool(puede_ver_todo)))
+    amigos = consulta("SELECT * FROM vc_02_amigos_usuario WHERE usuario_id = %s ORDER BY amigo", (usuario_id,))
+    return render_template("perfil.html", perfil=perfil, relacion=relacion,
+                           publicaciones=publicaciones, amigos=amigos)
+
+
+@app.route("/amigos")
+@login_requerido
+def amigos():
+    lista = consulta("SELECT * FROM vc_02_amigos_usuario WHERE usuario_id = %s ORDER BY amigo", (yo(),))
+    recibidas = consulta("""
+        SELECT a.usuario1_id AS id, CONCAT(u.nombre, ' ', u.apellido) AS nombre, a.fecha_solicitud
+          FROM amistades a JOIN usuarios u ON u.id = a.usuario1_id
+         WHERE a.usuario2_id = %s AND a.estado = 'pendiente' ORDER BY a.fecha_solicitud DESC""", (yo(),))
+    enviadas = consulta("""
+        SELECT a.usuario2_id AS id, CONCAT(u.nombre, ' ', u.apellido) AS nombre, a.fecha_solicitud
+          FROM amistades a JOIN usuarios u ON u.id = a.usuario2_id
+         WHERE a.usuario1_id = %s AND a.estado = 'pendiente' ORDER BY a.fecha_solicitud DESC""", (yo(),))
+    sugerencias = consulta("SELECT * FROM vc_11_sugerencias_amistad WHERE usuario_id = %s LIMIT 10", (yo(),))
+    return render_template("amigos.html", amigos=lista, recibidas=recibidas,
+                           enviadas=enviadas, sugerencias=sugerencias)
+
+
+@app.route("/amistad/<int:otro>/<accion>", methods=["POST"])
+@login_requerido
+def amistad(otro, accion):
+    try:
+        if accion == "solicitar":
+            ejecutar("INSERT IGNORE INTO amistades (usuario1_id, usuario2_id) VALUES (%s, %s)", (yo(), otro))
+            notificar(otro, "amistad", f"{session['nombre']} te envió una solicitud de amistad.")
+            flash("Solicitud enviada.", "ok")
+        elif accion in ("aceptar", "rechazar"):
+            estado = "aceptada" if accion == "aceptar" else "rechazada"
+            ejecutar("UPDATE amistades SET estado = %s, fecha_respuesta = NOW() "
+                     "WHERE usuario1_id = %s AND usuario2_id = %s AND estado = 'pendiente'",
+                     (estado, otro, yo()))
+            if estado == "aceptada":
+                notificar(otro, "amistad", f"{session['nombre']} aceptó tu solicitud de amistad.")
+            flash(f"Solicitud {estado}.", "ok")
+        elif accion == "eliminar":
+            ejecutar("DELETE FROM amistades WHERE par_menor = LEAST(%s, %s) AND par_mayor = GREATEST(%s, %s)",
+                     (yo(), otro, yo(), otro))
+            flash("Amistad eliminada.", "ok")
+        else:
+            abort(404)
+    except ErrorBD as e:
+        flash(mensaje_error(e), "error")
+    return redirect(request.referrer or url_for("amigos"))
+
+
+# ---------------------------------------------------------------------------
+# Búsqueda
+# ---------------------------------------------------------------------------
+@app.route("/buscar")
+@login_requerido
+def buscar():
+    a = request.args
+    resultados = None
+    if a.get("texto"):
+        texto = a["texto"].strip()
+        resultados = consulta("SELECT * FROM vc_03_buscar_usuarios "
+                              "WHERE nombre LIKE CONCAT(%s, '%%') OR apellido LIKE CONCAT(%s, '%%') "
+                              "ORDER BY nombre_completo", (texto, texto))
+    elif any(a.get(k) for k in ("edad_min", "edad_max", "genero", "pais", "ciudad")):
+        condiciones, params = [], []
+        if a.get("edad_min"):
+            condiciones.append("edad >= %s"); params.append(int(a["edad_min"]))
+        if a.get("edad_max"):
+            condiciones.append("edad <= %s"); params.append(int(a["edad_max"]))
+        for campo in ("genero", "pais", "ciudad"):
+            if a.get(campo):
+                condiciones.append(f"{campo} = %s"); params.append(a[campo])
+        resultados = consulta("SELECT * FROM vc_07_usuarios_criterios WHERE " + " AND ".join(condiciones)
+                              + " ORDER BY edad", params)
+    paises = consulta("SELECT nombre FROM paises ORDER BY nombre")
+    ciudades = consulta("SELECT nombre FROM ciudades ORDER BY nombre")
+    return render_template("buscar.html", resultados=resultados, paises=paises, ciudades=ciudades)
+
+
+# ---------------------------------------------------------------------------
+# Mensajes
+# ---------------------------------------------------------------------------
+@app.route("/mensajes")
+@app.route("/mensajes/<int:otro>", methods=["GET", "POST"])
+@login_requerido
+def mensajes(otro=None):
+    if otro is not None and request.method == "POST":
+        try:
+            ejecutar("INSERT INTO mensajes (emisor_id, receptor_id, contenido) VALUES (%s, %s, %s)",
+                     (yo(), otro, request.form["contenido"]))
+            notificar(otro, "mensaje", f"{session['nombre']} te envió un mensaje.")
+        except ErrorBD as e:
+            flash(mensaje_error(e), "error")
+        return redirect(url_for("mensajes", otro=otro))
+
+    # Último mensaje de cada conversación (función de ventana ROW_NUMBER)
+    conversaciones = consulta("""
+        SELECT otro_id, otro, contenido, fecha_envio, sin_leer FROM (
+            SELECT CASE WHEN emisor_id = %(yo)s THEN receptor_id ELSE emisor_id END AS otro_id,
+                   CASE WHEN emisor_id = %(yo)s THEN receptor    ELSE emisor    END AS otro,
+                   contenido, fecha_envio,
+                   (receptor_id = %(yo)s AND NOT leido) AS sin_leer,
+                   ROW_NUMBER() OVER (PARTITION BY CASE WHEN emisor_id = %(yo)s THEN receptor_id ELSE emisor_id END
+                                      ORDER BY fecha_envio DESC) AS n
+              FROM vc_12_mensajes
+             WHERE emisor_id = %(yo)s OR receptor_id = %(yo)s) c
+         WHERE n = 1
+         ORDER BY fecha_envio DESC""", {"yo": yo()})
+    contactos = consulta("SELECT amigo_id, amigo FROM vc_02_amigos_usuario WHERE usuario_id = %s ORDER BY amigo",
+                         (yo(),))
+    chat, otro_nombre = [], None
+    if otro is not None:
+        fila = uno("SELECT CONCAT(nombre, ' ', apellido) AS nombre FROM usuarios WHERE id = %s", (otro,))
+        if fila is None:
+            abort(404)
+        otro_nombre = fila["nombre"]
+        ejecutar("UPDATE mensajes SET leido = TRUE WHERE emisor_id = %s AND receptor_id = %s AND NOT leido",
+                 (otro, yo()))
+        chat = consulta("""SELECT * FROM vc_12_mensajes
+                            WHERE (emisor_id = %(yo)s AND receptor_id = %(otro)s)
+                               OR (emisor_id = %(otro)s AND receptor_id = %(yo)s)
+                            ORDER BY fecha_envio""", {"yo": yo(), "otro": otro})
+    return render_template("mensajes.html", conversaciones=conversaciones, contactos=contactos,
+                           chat=chat, otro=otro, otro_nombre=otro_nombre)
+
+
+# ---------------------------------------------------------------------------
+# Notificaciones y envío de correos
+# ---------------------------------------------------------------------------
+@app.route("/notificaciones")
+@login_requerido
+def notificaciones():
+    lista = consulta("""
+        SELECT n.*, CONCAT(o.nombre, ' ', o.apellido) AS origen
+          FROM notificaciones n LEFT JOIN usuarios o ON o.id = n.origen_usuario_id
+         WHERE n.usuario_id = %s ORDER BY n.fecha_creacion DESC LIMIT 50""", (yo(),))
+    ejecutar("UPDATE notificaciones SET leida = TRUE WHERE usuario_id = %s AND NOT leida", (yo(),))
+    cola = consulta("SELECT * FROM vw_cola_correos ORDER BY fecha_creacion")
+    return render_template("notificaciones.html", notificaciones=lista, cola=cola,
+                           smtp=bool(os.getenv("SMTP_HOST")))
+
+
+@app.route("/notificaciones/amigos", methods=["POST"])
+@login_requerido
+def notificar_amigos():
+    try:
+        total = llamar("sp_notificar_amigos", (yo(), request.form["mensaje"]))
+        flash(f"Se encolaron {total} notificación(es) para tus amigos.", "ok")
+    except ErrorBD as e:
+        flash(mensaje_error(e), "error")
+    return redirect(url_for("notificaciones"))
+
+
+@app.route("/notificaciones/procesar-correos", methods=["POST"])
+@login_requerido
+def procesar_correos():
+    """Envía los correos de la cola (vw_cola_correos).
+
+    Si hay un servidor SMTP configurado en .env se envían de verdad; si no,
+    cada correo se guarda como archivo .eml en la carpeta correos_salida/.
+    """
+    pendientes = consulta("SELECT * FROM vw_cola_correos ORDER BY fecha_creacion")
+    enviados = fallidos = 0
+    for n in pendientes:
+        correo = EmailMessage()
+        correo["From"] = os.getenv("SMTP_REMITENTE") or "notificaciones@redsocial.local"
+        correo["To"] = n["correo"]
+        correo["Subject"] = f"Nueva notificación de {n['remitente'] or 'la red social'}"
+        correo.set_content(f"Hola {n['destinatario']},\n\n{n['contenido']}\n\n— Red Social Universitaria")
+        try:
+            if os.getenv("SMTP_HOST"):
+                with smtplib.SMTP(os.getenv("SMTP_HOST"), int(os.getenv("SMTP_PORT", "587"))) as smtp:
+                    smtp.starttls()
+                    if os.getenv("SMTP_USUARIO"):
+                        smtp.login(os.getenv("SMTP_USUARIO"), os.getenv("SMTP_CLAVE", ""))
+                    smtp.send_message(correo)
+            else:
+                CARPETA_CORREOS.mkdir(exist_ok=True)
+                (CARPETA_CORREOS / f"notificacion_{n['notificacion_id']}.eml").write_bytes(bytes(correo))
+            estado = "enviado"
+            enviados += 1
+        except (OSError, smtplib.SMTPException):
+            estado = "fallido"
+            fallidos += 1
+        ejecutar("UPDATE notificaciones SET estado_correo = %s, fecha_envio_correo = NOW() WHERE id = %s",
+                 (estado, n["notificacion_id"]))
+    destino = "por SMTP" if os.getenv("SMTP_HOST") else f"a la carpeta {CARPETA_CORREOS.name}/"
+    flash(f"Correos enviados {destino}: {enviados}. Fallidos: {fallidos}.", "ok" if not fallidos else "error")
+    return redirect(url_for("notificaciones"))
+
+
+# ---------------------------------------------------------------------------
+# Estadísticas, consultas y modelo
+# ---------------------------------------------------------------------------
+@app.route("/estadisticas")
+@login_requerido
+def estadisticas():
+    resumen = uno("SELECT * FROM vw_estadisticas_red")
+    diarias = consulta("SELECT * FROM vc_08_estadisticas_diarias ORDER BY fecha DESC")
+    activos = consulta("SELECT * FROM vc_09_usuarios_activos")
+    populares = consulta("SELECT * FROM vc_10_publicaciones_populares LIMIT 5")
+    maximo = max([d["publicaciones"] for d in diarias] + [1])
+    return render_template("estadisticas.html", r=resumen, diarias=diarias, activos=activos,
+                           populares=populares, maximo=maximo)
+
+
+@app.route("/consultas")
+@login_requerido
+def consultas():
+    resultados = []
+    for c in CONSULTAS:
+        params = {}
+        for nombre, (_, defecto) in c["params"].items():
+            valor = request.args.get(f"c{c['id']}_{nombre}", defecto)
+            params[nombre] = int(valor) if isinstance(defecto, int) and str(valor).lstrip("-").isdigit() else valor
+        try:
+            filas, error = consulta(c["sql"], params), None
+        except ErrorBD as e:
+            filas, error = [], mensaje_error(e)
+        resultados.append({**c, "valores": params, "filas": filas, "error": error})
+    return render_template("consultas.html", consultas=resultados)
+
+
+@app.route("/modelo")
+@login_requerido
+def modelo():
+    der = (RAIZ / "docs" / "DER.mmd").read_text(encoding="utf-8")
+    tablas = consulta("""
+        SELECT c.TABLE_NAME AS tabla, c.COLUMN_NAME AS columna, c.COLUMN_TYPE AS tipo,
+               c.IS_NULLABLE = 'YES' AS nulo, c.COLUMN_KEY AS clave
+          FROM information_schema.COLUMNS c
+          JOIN information_schema.TABLES t
+            ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE'
+         WHERE c.TABLE_SCHEMA = DATABASE()
+         ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION""")
+    indices = consulta("""
+        SELECT TABLE_NAME AS tabla, INDEX_NAME AS indice,
+               CONCAT(IF(NON_UNIQUE = 0, 'UNIQUE ', ''), '(',
+                      GROUP_CONCAT(CONCAT(COLUMN_NAME, IF(COLLATION = 'D', ' DESC', ''))
+                                   ORDER BY SEQ_IN_INDEX SEPARATOR ', '), ')') AS definicion
+          FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+         GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE
+         ORDER BY TABLE_NAME, INDEX_NAME""")
+    vistas = consulta("SELECT TABLE_NAME AS vista FROM information_schema.VIEWS "
+                      "WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME")
+    rutinas = consulta("""
+        SELECT ROUTINE_NAME AS nombre, ROUTINE_TYPE AS tipo FROM information_schema.ROUTINES
+         WHERE ROUTINE_SCHEMA = DATABASE()
+        UNION ALL
+        SELECT TRIGGER_NAME, CONCAT('TRIGGER ', ACTION_TIMING, ' ', EVENT_MANIPULATION, ' ON ', EVENT_OBJECT_TABLE)
+          FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE()
+         ORDER BY tipo DESC, nombre""")
+    agrupadas = {}
+    for col in tablas:
+        agrupadas.setdefault(col["tabla"], []).append(col)
+    return render_template("modelo.html", der=der, tablas=agrupadas, indices=indices,
+                           vistas=vistas, rutinas=rutinas)
+
+
+if __name__ == "__main__":
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1", port=int(os.getenv("PUERTO", "5000")))

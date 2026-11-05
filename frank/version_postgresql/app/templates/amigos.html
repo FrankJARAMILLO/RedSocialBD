@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Amigos{% endblock %}
+{% block contenido %}
+<h1>Amigos</h1>
+<div class="columnas">
+  <section>
+    <h2>Mis amigos ({{ amigos|length }})</h2>
+    <p class="tenue">Consulta <code>vc_02_amigos_usuario</code>.</p>
+    <table>
+      <tr><th>Nombre</th><th>Correo</th><th>Ciudad</th><th>Amigos desde</th></tr>
+      {% for a in amigos %}
+      <tr><td><a href="{{ url_for('perfil', usuario_id=a.amigo_id) }}">{{ a.amigo }}</a></td>
+          <td>{{ a.correo }}</td><td>{{ a.ciudad or '' }}</td><td>{{ a.amigos_desde|fecha }}</td></tr>
+      {% else %}<tr><td colspan="4" class="tenue">Todavía no tienes amigos.</td></tr>{% endfor %}
+    </table>
+  </section>
+  <aside>
+    <h2>Solicitudes recibidas</h2>
+    {% for s in recibidas %}
+    <div class="tarjeta fila-acciones">
+      <a href="{{ url_for('perfil', usuario_id=s.id) }}">{{ s.nombre }}</a>
+      <form method="post" action="{{ url_for('amistad', otro=s.id, accion='aceptar') }}"><button>Aceptar</button></form>
+      <form method="post" action="{{ url_for('amistad', otro=s.id, accion='rechazar') }}"><button class="secundario">Rechazar</button></form>
+    </div>
+    {% else %}<p class="tenue">No hay solicitudes pendientes.</p>{% endfor %}
+
+    <h2>Solicitudes enviadas</h2>
+    <ul class="lista">
+      {% for s in enviadas %}<li><a href="{{ url_for('perfil', usuario_id=s.id) }}">{{ s.nombre }}</a> <span class="tenue">{{ s.fecha_solicitud|fecha }}</span></li>
+      {% else %}<li class="tenue">Ninguna.</li>{% endfor %}
+    </ul>
+
+    <h2>Personas que quizás conozcas</h2>
+    <p class="tenue">Consulta <code>vc_11_sugerencias_amistad</code>.</p>
+    {% for s in sugerencias %}
+    <div class="tarjeta fila-acciones">
+      <span><a href="{{ url_for('perfil', usuario_id=s.sugerido_id) }}">{{ s.sugerido }}</a>
+        <span class="tenue">{{ s.amigos_en_comun }} amigo(s) en común</span></span>
+      <form method="post" action="{{ url_for('amistad', otro=s.sugerido_id, accion='solicitar') }}"><button>Agregar</button></form>
+    </div>
+    {% else %}<p class="tenue">Sin sugerencias.</p>{% endfor %}
+  </aside>
+</div>
+{% endblock %}

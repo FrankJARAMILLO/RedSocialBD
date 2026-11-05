@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_publicacion.html" import tarjeta %}
+{% block titulo %}Muro{% endblock %}
+{% block contenido %}
+<h1>Muro de noticias</h1>
+<p class="tenue">Publicaciones tuyas y de tus amigos (vista <code>vw_muro_noticias</code>).</p>
+
+<form class="tarjeta" method="post" action="{{ url_for('publicar') }}">
+  <textarea name="contenido" rows="3" maxlength="5000" required placeholder="¿Qué estás pensando, {{ session.nombre.split(' ')[0] }}?"></textarea>
+  <div class="fila-acciones">
+    <select name="privacidad">
+      <option value="publica">Pública</option>
+      <option value="amigos">Solo amigos</option>
+    </select>
+    <button>Publicar</button>
+  </div>
+</form>
+
+{% for p in publicaciones %}
+  {{ tarjeta(p) }}
+{% else %}
+  <p class="tenue">Aún no hay publicaciones. Escribe algo o agrega amigos.</p>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titulo %}Iniciar sesión{% endblock %}
+{% block contenido %}
+<section class="tarjeta formulario-centrado">
+  <h1>Iniciar sesión</h1>
+  <form method="post">
+    <label>Correo <input type="email" name="correo" required value="laura.gomez@correo.com"></label>
+    <label>Contraseña <input type="password" name="contrasena" required value="Clave123*"></label>
+    <button>Entrar</button>
+  </form>
+  <p class="tenue">Usuarios de prueba: cualquier correo de los registros de ejemplo con la clave <code>Clave123*</code>.
+     La contraseña se valida en MySQL con <code>fn_autenticar</code> (hash SHA-512 con sal).</p>
+  <p>¿No tienes cuenta? <a href="{{ url_for('registro') }}">Regístrate</a></p>
+</section>
+{% endblock %}

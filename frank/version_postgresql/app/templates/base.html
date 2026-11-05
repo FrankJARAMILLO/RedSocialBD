@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Red Social{% endblock %} · Red Social Universitaria</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
+</head>
+<body>
+  <header class="barra">
+    <a class="marca" href="{{ url_for('inicio') }}">Red Social <span>BD</span></a>
+    {% if session.usuario_id %}
+    <nav>
+      <a href="{{ url_for('muro') }}">Muro</a>
+      <a href="{{ url_for('perfil', usuario_id=session.usuario_id) }}">Mi perfil</a>
+      <a href="{{ url_for('amigos') }}">Amigos</a>
+      <a href="{{ url_for('buscar') }}">Buscar</a>
+      <a href="{{ url_for('mensajes') }}">Mensajes</a>
+      <a href="{{ url_for('notificaciones') }}">Notificaciones{% if notificaciones_sin_leer %} <b class="globo">{{ notificaciones_sin_leer }}</b>{% endif %}</a>
+      <a href="{{ url_for('estadisticas') }}">Estadísticas</a>
+      <a href="{{ url_for('consultas') }}">Consultas SQL</a>
+      <a href="{{ url_for('modelo') }}">Modelo BD</a>
+      <a class="salir" href="{{ url_for('salir') }}">Salir ({{ session.nombre }})</a>
+    </nav>
+    {% endif %}
+  </header>
+
+  <main>
+    {% for categoria, texto in get_flashed_messages(with_categories=true) %}
+      <div class="aviso {{ categoria }}">{{ texto }}</div>
+    {% endfor %}
+    {% block contenido %}{% endblock %}
+  </main>
+
+  {% if sql_log %}
+  <details class="sql-log">
+    <summary>SQL ejecutado en esta página ({{ sql_log|length }})</summary>
+    {% for sql, params in sql_log %}
+      <pre><code>{{ sql }}</code>{% if params %}
+<span class="params">parámetros: {{ params }}</span>{% endif %}</pre>
+    {% endfor %}
+  </details>
+  {% endif %}
+</body>
+</html>

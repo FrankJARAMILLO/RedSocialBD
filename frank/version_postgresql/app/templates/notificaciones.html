@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Notificaciones{% endblock %}
+{% block contenido %}
+<h1>Notificaciones</h1>
+<div class="columnas">
+  <section>
+    {% for n in notificaciones %}
+    <div class="tarjeta notificacion {% if not n.leida %}nueva{% endif %}">
+      <span class="etiqueta">{{ n.tipo }}</span> {{ n.contenido }}
+      <div class="tenue">{{ n.fecha_creacion|fecha }}{% if n.estado_correo != 'no_aplica' %} · correo: {{ n.estado_correo }}{% endif %}</div>
+    </div>
+    {% else %}<p class="tenue">No tienes notificaciones.</p>{% endfor %}
+  </section>
+  <aside>
+    <form class="tarjeta" method="post" action="{{ url_for('notificar_amigos') }}">
+      <h2>Notificar a mis amigos</h2>
+      <p class="tenue">Ejecuta <code>CALL sp_notificar_amigos(...)</code>: crea una notificación por amigo y la deja en la cola de correo.</p>
+      <textarea name="mensaje" rows="3" maxlength="400" required placeholder="Ej.: Mañana hay grupo de estudio a las 10"></textarea>
+      <button>Notificar</button>
+    </form>
+
+    <div class="tarjeta">
+      <h2>Cola de correos ({{ cola|length }})</h2>
+      <p class="tenue">Vista <code>vw_cola_correos</code>.
+        {% if smtp %}Se enviarán por el servidor SMTP configurado.{% else %}Sin SMTP configurado: los correos se guardan como archivos .eml en <code>correos_salida/</code>.{% endif %}</p>
+      <ul class="lista">
+        {% for c in cola[:10] %}<li>{{ c.destinatario }} &lt;{{ c.correo }}&gt;</li>{% endfor %}
+        {% if cola|length > 10 %}<li class="tenue">… y {{ cola|length - 10 }} más</li>{% endif %}
+      </ul>
+      <form method="post" action="{{ url_for('procesar_correos') }}">
+        <button {% if not cola %}disabled{% endif %}>Procesar cola de correos</button>
+      </form>
+    </div>
+  </aside>
+</div>
+{% endblock %}

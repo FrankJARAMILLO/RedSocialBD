@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_publicacion.html" import tarjeta %}
+{% block titulo %}{{ perfil.nombre_completo }}{% endblock %}
+{% block contenido %}
+<section class="tarjeta perfil">
+  <div>
+    <h1>{{ perfil.nombre_completo }}{% if not perfil.activo %} <span class="etiqueta">inactivo</span>{% endif %}</h1>
+    <p>{{ perfil.biografia or '' }}</p>
+    <p class="tenue">
+      {{ perfil.edad }} años · {{ perfil.ciudad or 'Sin ciudad' }}{% if perfil.pais %}, {{ perfil.pais }}{% endif %}
+      · Miembro desde {{ perfil.fecha_registro|fecha }} · Último acceso {{ perfil.ultimo_acceso|fecha }}
+    </p>
+  </div>
+  <div class="cifras">
+    <div><b>{{ perfil.total_publicaciones }}</b>publicaciones</div>
+    <div><b>{{ perfil.total_amigos }}</b>amigos</div>
+    <div><b>{{ perfil.me_gusta_recibidos }}</b>me gusta recibidos</div>
+    <div><b>{{ perfil.comentarios_realizados }}</b>comentarios</div>
+  </div>
+  {% if perfil.usuario_id != session.usuario_id %}
+  <div class="fila-acciones">
+    {% if not relacion or relacion.estado == 'rechazada' and not relacion.la_envie %}
+      <form method="post" action="{{ url_for('amistad', otro=perfil.usuario_id, accion='solicitar') }}"><button>Agregar a amigos</button></form>
+    {% elif relacion.estado == 'aceptada' %}
+      <span class="etiqueta ok">Son amigos</span>
+      <form method="post" action="{{ url_for('amistad', otro=perfil.usuario_id, accion='eliminar') }}"><button class="secundario">Eliminar amistad</button></form>
+    {% elif relacion.estado == 'pendiente' and relacion.la_envie %}
+      <span class="etiqueta">Solicitud enviada</span>
+    {% elif relacion.estado == 'pendiente' %}
+      <form method="post" action="{{ url_for('amistad', otro=perfil.usuario_id, accion='aceptar') }}"><button>Aceptar solicitud</button></form>
+    {% endif %}
+    <a class="boton secundario" href="{{ url_for('mensajes', otro=perfil.usuario_id) }}">Enviar mensaje</a>
+  </div>
+  {% endif %}
+</section>
+
+<div class="columnas">
+  <section>
+    <h2>Publicaciones</h2>
+    {% for p in publicaciones %}{{ tarjeta(p) }}{% else %}<p class="tenue">Sin publicaciones visibles.</p>{% endfor %}
+  </section>
+  <aside>
+    <h2>Amigos ({{ amigos|length }})</h2>
+    <ul class="lista">
+      {% for a in amigos %}<li><a href="{{ url_for('perfil', usuario_id=a.amigo_id) }}">{{ a.amigo }}</a> <span class="tenue">{{ a.ciudad or '' }}</span></li>{% endfor %}
+    </ul>
+  </aside>
+</div>
+{% endblock %}

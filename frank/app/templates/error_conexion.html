@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Sin conexión{% endblock %}
+{% block contenido %}
+<section class="tarjeta formulario-centrado">
+  <h1>No se pudo conectar a MySQL</h1>
+  <p>Revisa que el servicio de MySQL esté encendido, que exista la base de datos
+     <code>red_social</code> (ejecuta <code>python instalar_bd.py</code>) y que el usuario y la contraseña
+     del archivo <code>.env</code> sean correctos.</p>
+  <pre><code>{{ detalle }}</code></pre>
+</section>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block titulo %}Buscar{% endblock %}
+{% block contenido %}
+<h1>Buscar usuarios</h1>
+<div class="columnas iguales">
+  <form class="tarjeta" method="get">
+    <h2>Por nombre o apellido</h2>
+    <p class="tenue">Vista <code>vc_03_buscar_usuarios</code> + índice de trigramas.</p>
+    <label>Texto <input name="texto" value="{{ request.args.texto or '' }}" placeholder="Ej.: gar, laura, rojas"></label>
+    <button>Buscar</button>
+  </form>
+  <form class="tarjeta" method="get">
+    <h2>Por criterios</h2>
+    <p class="tenue">Vista <code>vc_07_usuarios_criterios</code>.</p>
+    <div class="fila">
+      <label>Edad mínima <input type="number" name="edad_min" min="13" max="120" value="{{ request.args.edad_min or '' }}"></label>
+      <label>Edad máxima <input type="number" name="edad_max" min="13" max="120" value="{{ request.args.edad_max or '' }}"></label>
+    </div>
+    <div class="fila">
+      <label>Género
+        <select name="genero">
+          <option value="">Todos</option>
+          {% for v, t in [('F','Femenino'),('M','Masculino'),('O','Otro')] %}
+          <option value="{{ v }}" {% if request.args.genero == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>País
+        <select name="pais"><option value="">Todos</option>
+          {% for p in paises %}<option {% if request.args.pais == p.nombre %}selected{% endif %}>{{ p.nombre }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Ciudad
+        <select name="ciudad"><option value="">Todas</option>
+          {% for c in ciudades %}<option {% if request.args.ciudad == c.nombre %}selected{% endif %}>{{ c.nombre }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <button>Filtrar</button>
+  </form>
+</div>
+
+{% if resultados is not none %}
+<h2>Resultados ({{ resultados|length }})</h2>
+<table>
+  <tr><th>Nombre</th><th>Edad</th><th>Ciudad</th><th>País</th></tr>
+  {% for u in resultados %}
+  <tr><td><a href="{{ url_for('perfil', usuario_id=u.usuario_id) }}">{{ u.nombre_completo }}</a></td>
+      <td>{{ u.edad if u.edad is defined else '' }}</td><td>{{ u.ciudad or '' }}</td><td>{{ u.pais or '' }}</td></tr>
+  {% else %}<tr><td colspan="4" class="tenue">Sin resultados.</td></tr>{% endfor %}
+</table>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Consultas SQL{% endblock %}
+{% block contenido %}
+<h1>Consultas SQL del proyecto</h1>
+<p class="tenue">Cada consulta está creada como vista en <code>sql/02_vistas.sql</code>. Cambia los parámetros y pulsa Ejecutar.</p>
+
+<nav class="indice">
+  {% for c in consultas %}<a href="#c{{ c.id }}">{{ c.id }}. {{ c.titulo }}</a>{% endfor %}
+</nav>
+
+{% for c in consultas %}
+<section class="tarjeta consulta" id="c{{ c.id }}">
+  <h2>{{ c.id }}. {{ c.titulo }} <code class="tenue">{{ c.vista }}</code></h2>
+  <pre><code>{{ c.sql.replace('%%', '%') }}</code></pre>
+  <form method="get" action="#c{{ c.id }}" class="fila-acciones">
+    {% for nombre, parametro in c.params.items() %}
+      <label>{{ parametro[0] }} <input name="c{{ c.id }}_{{ nombre }}" value="{{ c.valores[nombre] }}" size="10"></label>
+    {% endfor %}
+    {# conserva los parámetros de las demás consultas #}
+    {% for clave, valor in request.args.items() %}{% if not clave.startswith('c' ~ c.id ~ '_') %}<input type="hidden" name="{{ clave }}" value="{{ valor }}">{% endif %}{% endfor %}
+    <button>Ejecutar</button>
+    <span class="tenue">{{ c.filas|length }} fila(s)</span>
+  </form>
+  {% if c.error %}<div class="aviso error">{{ c.error }}</div>{% endif %}
+  {% if c.filas %}
+  <div class="tabla-desplazable">
+    <table>
+      <tr>{% for col in c.filas[0].keys() %}<th>{{ col }}</th>{% endfor %}</tr>
+      {% for f in c.filas %}
+      <tr>{% for v in f.values() %}<td>{% if v is none %}<span class="tenue">NULL</span>{% elif v.hour is defined %}{{ v|fecha }}{% else %}{{ v }}{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

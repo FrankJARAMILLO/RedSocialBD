@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block titulo %}Mensajes{% endblock %}
+{% block contenido %}
+<h1>Mensajes</h1>
+<div class="columnas invertidas">
+  <aside>
+    <form class="tarjeta" method="get" onsubmit="if(this.otro.value){location='{{ url_for('mensajes') }}/'+this.otro.value;} return false;">
+      <label>Nuevo mensaje a
+        <select name="otro">
+          <option value="">Elige un amigo</option>
+          {% for c in contactos %}<option value="{{ c.amigo_id }}">{{ c.amigo }}</option>{% endfor %}
+        </select>
+      </label>
+      <button>Abrir</button>
+    </form>
+    <ul class="lista conversaciones">
+      {% for c in conversaciones %}
+      <li class="{% if c.otro_id == otro %}actual{% endif %}">
+        <a href="{{ url_for('mensajes', otro=c.otro_id) }}"><b>{{ c.otro }}</b>{% if c.sin_leer %} <span class="globo">nuevo</span>{% endif %}</a>
+        <div class="tenue">{{ c.contenido[:40] }} · {{ c.fecha_envio|fecha }}</div>
+      </li>
+      {% else %}<li class="tenue">No tienes conversaciones.</li>{% endfor %}
+    </ul>
+  </aside>
+  <section>
+    {% if otro %}
+      <h2>Conversación con <a href="{{ url_for('perfil', usuario_id=otro) }}">{{ otro_nombre }}</a></h2>
+      <div class="chat">
+        {% for m in chat %}
+        <div class="burbuja {% if m.emisor_id == session.usuario_id %}mia{% endif %}">
+          {{ m.contenido }}<div class="tenue">{{ m.fecha_envio|fecha }}{% if m.emisor_id == session.usuario_id and m.leido %} · leído{% endif %}</div>
+        </div>
+        {% else %}<p class="tenue">Escribe el primer mensaje.</p>{% endfor %}
+      </div>
+      <form class="tarjeta fila-acciones" method="post">
+        <input name="contenido" maxlength="2000" required placeholder="Escribe un mensaje" autofocus>
+        <button>Enviar</button>
+      </form>
+    {% else %}
+      <p class="tenue">Selecciona una conversación.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

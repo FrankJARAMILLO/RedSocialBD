@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titulo %}Sin conexión{% endblock %}
+{% block contenido %}
+<section class="tarjeta formulario-centrado">
+  <h1>No se pudo conectar a PostgreSQL</h1>
+  <p>Revisa que el servicio de PostgreSQL esté encendido, que exista la base de datos
+     <code>red_social</code> (ejecuta <code>python instalar_bd.py</code>) y que la contraseña en el archivo
+     <code>.env</code> sea correcta.</p>
+  <pre><code>{{ detalle }}</code></pre>
+</section>
+{% endblock %}
